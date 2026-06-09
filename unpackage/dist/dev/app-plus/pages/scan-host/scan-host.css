@@ -1,0 +1,10 @@
+
+.container[data-v-c2139afe] { flex: 1;
+}
+.tip[data-v-c2139afe] { 
+  flex: 1; 
+  display: flex; 
+  justify-content: center; 
+  align-items: center; 
+  color: #999;
+}

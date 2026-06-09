@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>第三方扫码接入 Demo</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no" />
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 24px; background: #f5f5f5; }
+    .card { background: white; border-radius: 8px; padding: 24px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); text-align: center; }
+    button { background: #007AFF; color: white; border: none; padding: 12px 30px; border-radius: 6px; font-size: 16px; cursor: pointer; margin-top: 20px; }
+    button:active { background: #0056b3; }
+    #result { margin-top: 20px; padding: 10px; background: #eee; border-radius: 4px; min-height: 20px; text-align: left; }
+    .source { margin-top: 12px; color: #666; font-size: 13px; }
+    .tools { margin-top: 16px; color: #555; font-size: 13px; }
+    pre { white-space: pre-wrap; word-break: break-all; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>第三方 H5 扫码接入</h2>
+    <p>点击下方按钮，调用 App 原生扫码功能</p>
+    <div class="source">source: <strong id="sourceText"></strong></div>
+    
+    <button id="scanBtn">调用 App 扫码</button>
+    <div class="tools">
+      <label><input id="debugAlert" type="checkbox" checked> 开启逐步 alert 调试</label>
+    </div>
+    
+    <div id="result">等待扫码结果...</div>
+  </div>
+
+  <!-- 1. 引入文档要求的 JS 文件 -->
+  <script src="../../static/uni.webview.1.5.6.js"></script>
+  <script>
+    // 兼容性处理：如果本地文件没找到，尝试使用官方 CDN
+    if (typeof uni === 'undefined') {
+		console.log('uni未定义');
+      document.write('<script type="text/javascript" src="https://unpkg.com/@dcloudio/uni-webview-js@0.0.3/index.js"><\/script>');
+    }
+  </script>
+  <!-- 引入 vConsole 进行移动端 H5 调试 -->
+  <script src="https://unpkg.com/vconsole@latest/dist/vconsole.min.js"></script>
+  <script>
+    // 初始化 vConsole
+    var vConsole = new VConsole();
+    console.log('vConsole is init, you can debug H5 here!');
+  </script>
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const btn = document.getElementById('scanBtn');
+      const resultDiv = document.getElementById('result');
+      const sourceText = document.getElementById('sourceText');
+      const debugAlert = document.getElementById('debugAlert');
+      const MY_SOURCE = 'zkdzcglscan';
+      let hasBoundClick = false;
+
+      sourceText.innerText = MY_SOURCE;
+
+      function debug(message) {
+        console.log(message);
+        if (debugAlert.checked) {
+          alert(message);
+        }
+      }
+
+      function setResult(data, color) {
+        resultDiv.innerHTML = '<pre style="margin:0;color:' + (color || '#333') + ';">' + data + '</pre>';
+      }
+
+      // 2. 监听 App 发回的消息 (宿主容器调用的 evalJS)
+      window.onAppScanQrCodeResult = function(data) {
+        console.log('====== H5 全局收到原生 APP 扫码回传结果 ======');
+        console.log('接收到的数据:', data);
+        debug('【扫码回调】收到 APP 回调：' + JSON.stringify(data));
+
+        if (!data || data.source !== MY_SOURCE) {
+            console.warn('source 不匹配，忽略。当前 MY_SOURCE:', MY_SOURCE, '收到消息:', data);
+            debug('source 不匹配，忽略');
+            return; 
+        }
+
+        if (data.status === 'success' || (!data.status && data.scanResult)) {
+            debug('扫码成功，结果：' + data.scanResult);
+        } else {
+            debug('扫码失败：' + (data.msg || '未知错误'));
+        }
+
+        let displayHtml = '<strong style="color: #007AFF;">扫码通信回调已收到</strong><br>';
+        displayHtml += '<div style="text-align:left; background:#e8e8e8; padding:10px; border-radius:4px; margin-top:10px; font-size:12px; overflow-x:auto;">';
+        displayHtml += '<pre style="margin:0;">' + JSON.stringify(data, null, 2) + '</pre></div>';
+
+        if (data.status === 'success' && data.scanResult && data.scanResult.startsWith('http')) {
+            displayHtml += '<div style="margin-top:10px; color: #f0ad4e; font-weight:bold;">识别为链接，1.5秒后执行页面跳转...</div>';
+            resultDiv.innerHTML = displayHtml;
+            setTimeout(() => {
+                window.location.href = data.scanResult;
+            }, 1500);
+        } else if (data.status === 'success') {
+            displayHtml += '<div style="margin-top:10px; color: #4cd964; font-weight:bold;">识别为普通文本，由前端接管后续业务流程。</div>';
+            resultDiv.innerHTML = displayHtml;
+        } else {
+            displayHtml += '<div style="margin-top:10px; color: #dd524d; font-weight:bold;">扫码未成功，请查看 msg。</div>';
+            resultDiv.innerHTML = displayHtml;
+        }
+      };
+
+      function bindClick() {
+          if (hasBoundClick) {
+            return;
+          }
+          hasBoundClick = true;
+
+          btn.addEventListener('click', function () {
+            try {
+                const _this = window;
+
+                // 1. 检测 uni.webview.js 是否已加载
+                debug('【扫码检测1】开始检测 uni 对象是否存在');
+                console.log('typeof window.uni:', typeof window.uni);
+
+                if (typeof window.uni === 'undefined') {
+                    setResult('错误：uni 对象不存在，请确认 uni.webview.js 是否正确加载，且当前页面运行在 App web-view 中。', 'red');
+                    debug('【结论】uni 对象不存在，请确认 uni.webview.js 是否正确加载');
+                    return;
+                }
+
+                debug('【扫码检测2】uni 对象存在，检测 postMessage 方法');
+                console.log('typeof window.uni.postMessage:', typeof window.uni.postMessage);
+
+                if (typeof window.uni.postMessage !== 'function') {
+                    setResult('错误：uni.postMessage 不是函数。', 'red');
+                    debug('【结论】uni.postMessage 不是函数');
+                    return;
+                }
+
+                debug('【扫码检测3】uni.postMessage 可用，准备注册回调并发送消息');
+
+                _this.onAppScanQrCodeResult = window.onAppScanQrCodeResult;
+
+                _this.uni.postMessage({
+                  data: { 
+                    action: 'scanQrCode', 
+                    source: MY_SOURCE 
+                  }
+                });
+
+                debug('【发送完成】已发送扫码指令，等待 App 回调');
+                resultDiv.innerHTML = '<span style="color:#007AFF;">正在等待 App 扫码... (已发送指令)</span>';
+            } catch (e) {
+                console.error(e);
+                setResult('执行出错：' + e.message, 'red');
+            }
+          });
+      }
+
+      if (window.plus || (window.uni && window.uni.postMessage)) {
+          bindClick();
+      } else {
+          document.addEventListener('UniAppJSBridgeReady', function() {
+              bindClick();
+          });
+          setTimeout(() => {
+              bindClick();
+          }, 2000);
+      }
+    });
+  </script>
+</body>
+</html>
